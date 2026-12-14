@@ -161,8 +161,10 @@
       gap: 12px;
     }
 
-    .bay-head .btn {
+    .bay-actions {
       margin-left: auto;
+      display: flex;
+      gap: 8px;
     }
 
     .status {
@@ -183,8 +185,12 @@
       background: var(--ok);
     }
 
+    .status.busy {
+      color: var(--err);
+    }
+
     .status.busy i {
-      background: var(--fg);
+      background: var(--err);
     }
 
     dl {
@@ -405,50 +411,18 @@
             <span class="status" :class="slot.status === 'AVAILABLE' ? 'free' : 'busy'">
               <i></i><span x-text="slot.status === 'AVAILABLE' ? 'Available' : 'Reserved'"></span>
             </span>
-            <button class="btn primary" x-show="slot.status === 'AVAILABLE'"
-              @click="openReserveModal(slot)">Reserve</button>
-            <button class="btn" x-show="slot.status === 'RESERVED'" @click="openReleaseModal(slot)">Release</button>
+            <div class="bay-actions">
+              <button class="btn" @click="openViewModal(slot)">View</button>
+              <button class="btn primary" x-show="slot.status === 'AVAILABLE'" @click="openReserveModal(slot)">Reserve</button>
+              <button class="btn" x-show="slot.status === 'RESERVED'" @click="openReleaseModal(slot)">Release</button>
+            </div>
           </div>
 
-          <dl>
-            <dt>Agent</dt>
-            <dd>
-              <span class="mono" x-text="slot.azure_agent_id || 'n/a'"></span>
-              <button class="link" style="margin-left:8px" :disabled="syncingAgents[slot.id]"
-                @click="syncAgent(slot.id, slot.azure_agent_id)"
-                x-text="syncingAgents[slot.id] ? 'Syncing…' : 'Sync'"></button>
-            </dd>
-            <dt>Plant port</dt>
-            <dd class="mono" x-text="slot.plant_port || ('/dev/hil_slot' + slot.id + '_plant')"></dd>
-            <template x-if="slot.plant_stlink_sn">
-              <dt>Plant SN</dt>
-            </template>
-            <template x-if="slot.plant_stlink_sn">
-              <dd class="mono" x-text="slot.plant_stlink_sn"></dd>
-            </template>
-
-            <template x-if="slot.status === 'RESERVED' && slot.active_reservation">
-              <dt>Reservation</dt>
-            </template>
-            <template x-if="slot.status === 'RESERVED' && slot.active_reservation">
-              <dd>
-                <span class="mono" x-text="slot.active_reservation.rsv_id"></span>
-                <button class="link" style="margin-left:8px"
-                  @click="copyText(slot.active_reservation.rsv_id, 'Copied')">Copy</button>
-              </dd>
-            </template>
-            <template x-if="slot.status === 'RESERVED' && slot.active_reservation">
-              <dt>Reserved by</dt>
-            </template>
-            <template x-if="slot.status === 'RESERVED' && slot.active_reservation">
-              <dd x-text="slot.active_reservation.reserved_by"></dd>
-            </template>
-            <template x-if="slot.status === 'RESERVED' && slot.active_reservation && slot.active_reservation.purpose">
-              <dt>Purpose</dt>
-            </template>
-            <template x-if="slot.status === 'RESERVED' && slot.active_reservation && slot.active_reservation.purpose">
-              <dd x-text="slot.active_reservation.purpose"></dd>
-            </template>
+          <dl x-show="slot.status === 'RESERVED' && slot.active_reservation">
+            <dt>Reserved by</dt>
+            <dd x-text="slot.active_reservation?.reserved_by"></dd>
+            <dt x-show="slot.active_reservation?.purpose">Purpose</dt>
+            <dd x-show="slot.active_reservation?.purpose" x-text="slot.active_reservation?.purpose"></dd>
           </dl>
 
           <ul class="duts" x-show="slot.status === 'RESERVED' && slot.active_reservation">
@@ -470,6 +444,63 @@
   </main>
 
   <div class="toast" :class="toast.type" x-show="toast.show" x-text="toast.message"></div>
+
+  <!-- View -->
+  <div class="overlay" x-show="showViewModal" @keydown.escape.window="closeViewModal()">
+    <div class="modal" style="max-width:460px" @click.outside="closeViewModal()">
+      <template x-if="viewedSlot">
+        <div>
+          <h2 x-text="viewedSlot.name"></h2>
+          <dl style="margin:0">
+            <dt>Status</dt>
+            <dd x-text="viewedSlot.status === 'AVAILABLE' ? 'Available' : 'Reserved'"></dd>
+            <dt>Plant port</dt>
+            <dd class="mono" x-text="viewedSlot.plant_port || ('/dev/hil_slot' + viewedSlot.id + '_plant')"></dd>
+            <template x-if="viewedSlot.plant_stlink_sn">
+              <dt>Plant SN</dt>
+            </template>
+            <template x-if="viewedSlot.plant_stlink_sn">
+              <dd class="mono" x-text="viewedSlot.plant_stlink_sn"></dd>
+            </template>
+            <template x-if="viewedSlot.active_reservation">
+              <dt>Reservation</dt>
+            </template>
+            <template x-if="viewedSlot.active_reservation">
+              <dd>
+                <span class="mono" x-text="viewedSlot.active_reservation.rsv_id"></span>
+                <button class="link" style="margin-left:8px"
+                  @click="copyText(viewedSlot.active_reservation.rsv_id, 'Copied')">Copy</button>
+              </dd>
+            </template>
+            <template x-if="viewedSlot.active_reservation">
+              <dt>Reserved by</dt>
+            </template>
+            <template x-if="viewedSlot.active_reservation">
+              <dd x-text="viewedSlot.active_reservation.reserved_by"></dd>
+            </template>
+            <template x-if="viewedSlot.active_reservation && viewedSlot.active_reservation.purpose">
+              <dt>Purpose</dt>
+            </template>
+            <template x-if="viewedSlot.active_reservation && viewedSlot.active_reservation.purpose">
+              <dd x-text="viewedSlot.active_reservation.purpose"></dd>
+            </template>
+            <template x-if="viewedSlot.active_reservation && (viewedSlot.active_reservation.assigned_hub_ports || []).length">
+              <dt>Hub ports</dt>
+            </template>
+            <template x-if="viewedSlot.active_reservation && (viewedSlot.active_reservation.assigned_hub_ports || []).length">
+              <dd class="mono" x-text="viewedSlot.active_reservation.assigned_hub_ports.join(', ')"></dd>
+            </template>
+          </dl>
+          <div class="actions" style="justify-content:space-between">
+            <button class="btn" :disabled="syncingAgents[viewedSlot.id]"
+              @click="syncAgent(viewedSlot.id, viewedSlot.azure_agent_id)"
+              x-text="syncingAgents[viewedSlot.id] ? 'Syncing…' : 'Sync agent'"></button>
+            <button class="btn primary" @click="closeViewModal()">Close</button>
+          </div>
+        </div>
+      </template>
+    </div>
+  </div>
 
   <!-- Reserve -->
   <div class="overlay" x-show="showReserveModal">
@@ -551,7 +582,8 @@
       <h2>Bay reserved</h2>
       <div x-show="successData">
         <div class="mute">Reservation ID</div>
-        <div class="rsv-id" x-text="successData?.rsv_id"></div>
+        <div class="rsv-id" x-text="revealId ? successData?.rsv_id : '••••••••••••'"></div>
+        <button class="btn" @click="revealId = !revealId" x-text="revealId ? 'Hide' : 'Show'"></button>
         <button class="btn" @click="copyText(successData?.rsv_id, 'Copied')"
           x-text="copiedRsvId ? 'Copied' : 'Copy ID'"></button>
 
@@ -560,7 +592,7 @@
             <span>Pipeline YAML</span>
             <button class="link" @click="copyYamlSnippet()" x-text="copiedYaml ? 'Copied' : 'Copy'"></button>
           </div>
-          <pre x-text="getYamlSnippet()"></pre>
+          <pre x-text="getYamlSnippet(!revealId)"></pre>
         </div>
 
         <div class="section table-wrap">
@@ -600,8 +632,6 @@
       <form @submit.prevent="submitRelease()">
         <div class="notice" x-show="releaseError" x-text="releaseError" style="margin-top:0"></div>
         <dl style="margin:0 0 16px">
-          <dt>Reservation</dt>
-          <dd class="mono" x-text="releaseForm.rsv_id"></dd>
           <dt>Reserved by</dt>
           <dd x-text="releaseForm.reserved_by"></dd>
           <dt x-show="releaseForm.purpose">Purpose</dt>
@@ -630,6 +660,9 @@
         showReserveModal: false,
         showSuccessModal: false,
         showReleaseModal: false,
+        showViewModal: false,
+        viewSlotId: null,
+        revealId: false,
 
         reserveForm: { slot_id: 1, user_id: '', project_name: '', passcode: '', duts: [{ dut_name: 'DUT-1', type: 'nucleo_h563zi' }] },
         touched: false,
@@ -646,6 +679,18 @@
 
         syncingAgents: {},
         toast: { show: false, message: '', type: 'info', timer: null },
+
+        get viewedSlot() {
+          return this.slots.find(s => s.id === this.viewSlotId) || null;
+        },
+
+        openViewModal(slot) {
+          this.viewSlotId = slot.id;
+          this.showViewModal = true;
+        },
+        closeViewModal() {
+          this.showViewModal = false;
+        },
 
         get availableBaysCount() {
           return this.slots.filter(s => s.status === 'AVAILABLE').length;
@@ -748,14 +793,15 @@
           this.successData = data;
           this.copiedRsvId = false;
           this.copiedYaml = false;
+          this.revealId = false;
           this.showSuccessModal = true;
         },
         closeSuccessModal() {
           this.showSuccessModal = false;
           this.successData = null;
         },
-        getYamlSnippet() {
-          const rsvId = this.successData?.rsv_id || 'RSV-XXXX';
+        getYamlSnippet(masked = false) {
+          const rsvId = masked ? '••••••••••••' : (this.successData?.rsv_id || 'RSV-XXXX');
           return `pool:\n  name: hil-poc\n  demands:\n    - reservation_id -equals ${rsvId}`;
         },
         copyYamlSnippet() {
@@ -824,7 +870,7 @@
               throw new Error(errBody.detail || `Sync failed (${res.status})`);
             }
             await res.json();
-            this.showToast(`Agent ${agentId || slotId} synced`);
+            this.showToast('Agent synced');
             await this.fetchSlots();
           } catch (err) {
             this.showToast(`Sync failed: ${err.message}`, 'error');
