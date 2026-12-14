@@ -1,0 +1,1181 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>⚡ HIL Test Station Manager</title>
+  
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+          },
+          colors: {
+            brand: {
+              50: '#f0fdf4',
+              500: '#22c55e',
+              600: '#16a34a',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Alpine.js CDN -->
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
+
+  <style>
+    [x-cloak] { display: none !important; }
+    /* Utilitarian scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #09090b; }
+    ::-webkit-scrollbar-thumb { background: #27272a; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3f3f46; }
+  </style>
+</head>
+
+<body class="bg-zinc-950 text-zinc-100 font-sans min-h-screen antialiased flex flex-col selection:bg-zinc-800 selection:text-white"
+      x-data="hilApp()"
+      x-init="init()"
+      x-cloak>
+
+  <!-- Top Global Header -->
+  <header class="border-b border-zinc-800 bg-zinc-900/80 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between">
+      
+      <!-- Brand & Title -->
+      <div class="flex items-center space-x-3">
+        <div class="flex items-center justify-center w-8 h-8 rounded-md bg-zinc-800 border border-zinc-700/80 text-amber-400 font-bold text-lg">
+          ⚡
+        </div>
+        <div>
+          <div class="flex items-center space-x-2">
+            <h1 class="text-sm font-semibold tracking-tight text-zinc-100">HIL Test Station Manager</h1>
+            <span class="text-xs px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-zinc-400 font-mono">CTHTD198</span>
+          </div>
+          <div class="text-[11px] text-zinc-500 font-mono hidden sm:block">Hardware-in-the-Loop Bay Registry & Live Allocation</div>
+        </div>
+      </div>
+
+      <!-- Live Sync & Controls -->
+      <div class="flex items-center space-x-3 text-xs">
+        
+        <!-- Live Sync Status Indicator -->
+        <div class="flex items-center space-x-2 bg-zinc-900 border border-zinc-800 px-2.5 py-1 rounded-full text-zinc-300 font-mono">
+          <span class="relative flex h-2 w-2">
+            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+            <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+          </span>
+          <span class="font-medium text-emerald-400">Live Sync: Active</span>
+          <span class="text-zinc-600">|</span>
+          <span class="text-zinc-400">Poll: <span class="text-zinc-200" x-text="countdown + 's'">5s</span></span>
+        </div>
+
+        <!-- Manual Refresh Button -->
+        <button @click="fetchSlots(true)" 
+                :disabled="isSyncing"
+                title="Force refresh now"
+                class="flex items-center space-x-1.5 bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 border border-zinc-700 text-zinc-200 px-2.5 py-1 rounded-md font-medium transition disabled:opacity-50">
+          <svg class="w-3.5 h-3.5" :class="{'animate-spin text-emerald-400': isSyncing}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          <span class="hidden sm:inline">Refresh</span>
+        </button>
+
+        <!-- API Docs link -->
+        <a href="/docs" target="_blank" class="text-zinc-400 hover:text-zinc-200 transition p-1" title="API Swagger Documentation">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/>
+          </svg>
+        </a>
+
+      </div>
+    </div>
+  </header>
+
+  <!-- Global Toast Notification -->
+  <div x-show="toast.show" 
+       x-transition:enter="transition ease-out duration-200"
+       x-transition:enter-start="opacity-0 translate-y-2"
+       x-transition:enter-end="opacity-100 translate-y-0"
+       x-transition:leave="transition ease-in duration-150"
+       x-transition:leave-start="opacity-100 translate-y-0"
+       x-transition:leave-end="opacity-0 translate-y-2"
+       class="fixed bottom-5 right-5 z-50 flex items-center space-x-2.5 px-4 py-2.5 rounded-lg border text-xs font-mono shadow-xl"
+       :class="{
+         'bg-emerald-950/90 text-emerald-300 border-emerald-700/80': toast.type === 'success',
+         'bg-red-950/90 text-red-300 border-red-700/80': toast.type === 'error',
+         'bg-zinc-900/90 text-zinc-200 border-zinc-700': toast.type === 'info'
+       }">
+    <span x-show="toast.type === 'success'">✓</span>
+    <span x-show="toast.type === 'error'">✕</span>
+    <span x-show="toast.type === 'info'">ℹ</span>
+    <span x-text="toast.message"></span>
+  </div>
+
+  <!-- Main Content Layout -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- Top Station Status Strip -->
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+      
+      <!-- Metric 1: Bay Availability -->
+      <div class="bg-zinc-900/90 border border-zinc-800/80 rounded-lg p-3 flex items-center justify-between">
+        <div>
+          <div class="text-zinc-500 font-mono uppercase tracking-wider text-[10px]">Bay Allocation</div>
+          <div class="text-base font-semibold text-zinc-100 mt-0.5">
+            <span class="text-emerald-400" x-text="availableBaysCount">0</span>
+            <span class="text-zinc-500">/</span>
+            <span x-text="slots.length">3</span>
+            <span class="text-xs font-normal text-zinc-400 ml-1">Available</span>
+          </div>
+        </div>
+        <div class="flex space-x-1">
+          <template x-for="slot in slots" :key="slot.id">
+            <span class="w-2.5 h-6 rounded-sm"
+                  :class="slot.status === 'AVAILABLE' ? 'bg-emerald-500/80' : 'bg-blue-500/80'"
+                  :title="slot.name + ': ' + slot.status"></span>
+          </template>
+        </div>
+      </div>
+
+      <!-- Metric 2: Dynamic USB Port Pool -->
+      <div class="bg-zinc-900/90 border border-zinc-800/80 rounded-lg p-3">
+        <div class="text-zinc-500 font-mono uppercase tracking-wider text-[10px]">USB Hub DUT Pool (P4-P7)</div>
+        <div class="flex items-center space-x-2 mt-1">
+          <template x-for="port in ['P4', 'P5', 'P6', 'P7']" :key="port">
+            <span class="px-1.5 py-0.5 rounded font-mono text-[11px] font-semibold"
+                  :class="isPortOccupied(port) ? 'bg-blue-950/80 text-blue-400 border border-blue-800/60' : 'bg-zinc-800 text-zinc-400 border border-zinc-700'"
+                  :title="isPortOccupied(port) ? port + ': Assigned' : port + ': Free'"
+                  x-text="port"></span>
+          </template>
+        </div>
+      </div>
+
+      <!-- Metric 3: Active Reservations -->
+      <div class="bg-zinc-900/90 border border-zinc-800/80 rounded-lg p-3">
+        <div class="text-zinc-500 font-mono uppercase tracking-wider text-[10px]">Active Pipelines</div>
+        <div class="text-base font-semibold text-zinc-100 mt-0.5">
+          <span class="text-blue-400" x-text="reservedBaysCount">0</span>
+          <span class="text-xs font-normal text-zinc-400 ml-1">in execution</span>
+        </div>
+      </div>
+
+      <!-- Metric 4: Admin Unlock Policy -->
+      <div class="bg-zinc-900/90 border border-zinc-800/80 rounded-lg p-3 flex items-center justify-between">
+        <div>
+          <div class="text-zinc-500 font-mono uppercase tracking-wider text-[10px]">Master Admin Override</div>
+          <div class="font-mono text-zinc-200 mt-0.5 text-xs">
+            Passcode: <code class="text-amber-400 font-bold bg-amber-950/40 px-1 py-0.5 rounded border border-amber-900/50">admin9999</code>
+          </div>
+        </div>
+        <span class="text-zinc-500" title="Emergency unlock available for any locked slot">🛡️</span>
+      </div>
+
+    </div>
+
+    <!-- Error Banner if slots failed to fetch -->
+    <div x-show="fetchError" 
+         class="bg-red-950/60 border border-red-800/80 rounded-lg p-3 text-red-300 text-xs flex items-center justify-between">
+      <div class="flex items-center space-x-2">
+        <span>⚠️</span>
+        <span>Backend Connection Error: <strong x-text="fetchError"></strong></span>
+      </div>
+      <button @click="fetchSlots(true)" class="underline hover:text-red-200 font-mono">Retry</button>
+    </div>
+
+    <!-- Slot Cards Grid (3 Slots: Slot 1, Slot 2, Slot 3) -->
+    <section>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+        
+        <template x-for="slot in slots" :key="slot.id">
+          <div class="bg-zinc-900 border rounded-xl overflow-hidden shadow-lg flex flex-col transition duration-150"
+               :class="slot.status === 'AVAILABLE' ? 'border-zinc-800 hover:border-zinc-700' : 'border-blue-900/60 hover:border-blue-800/80'">
+            
+            <!-- Card Header: Bay Name & Status Badge -->
+            <div class="px-5 py-4 border-b border-zinc-800 flex items-center justify-between bg-zinc-900/80">
+              <div class="flex items-center space-x-2.5">
+                <span class="w-2.5 h-2.5 rounded-full"
+                      :class="slot.status === 'AVAILABLE' ? 'bg-emerald-500' : 'bg-blue-500'"></span>
+                <h3 class="font-bold text-sm tracking-wide text-zinc-100 uppercase" x-text="slot.name">SLOT</h3>
+              </div>
+
+              <!-- Status Badge -->
+              <span class="px-2.5 py-1 text-[11px] font-mono font-semibold rounded-md uppercase tracking-wider"
+                    :class="slot.status === 'AVAILABLE' 
+                      ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-500/30' 
+                      : 'bg-blue-950/80 text-blue-400 border border-blue-500/30'"
+                    x-text="slot.status">
+              </span>
+            </div>
+
+            <!-- Card Body: Hardware & Allocation Telemetry -->
+            <div class="p-5 flex-1 flex flex-col space-y-4 text-xs font-mono">
+              
+              <!-- Core Hardware Identifiers -->
+              <div class="space-y-2 bg-zinc-950/70 p-3 rounded-lg border border-zinc-800/70">
+                
+                <!-- Azure Agent ID with Sync button -->
+                <div class="flex items-center justify-between">
+                  <span class="text-zinc-500">Agent ID:</span>
+                  <div class="flex items-center space-x-1.5">
+                    <span class="font-bold text-zinc-200" x-text="slot.azure_agent_id || 'N/A'"></span>
+                    <button @click="syncAgent(slot.id, slot.azure_agent_id)" 
+                            :disabled="syncingAgents[slot.id]"
+                            class="text-zinc-400 hover:text-amber-400 p-0.5 rounded transition disabled:opacity-50"
+                            title="Force reset / sync Azure Agent capabilities to IDLE">
+                      <svg class="w-3.5 h-3.5" :class="{'animate-spin text-amber-400': syncingAgents[slot.id]}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Plant Mock Port & Tool -->
+                <div class="flex items-center justify-between">
+                  <span class="text-zinc-500">Plant Mock:</span>
+                  <span class="text-zinc-300 font-semibold">ST-LINK</span>
+                </div>
+
+                <div class="flex items-center justify-between">
+                  <span class="text-zinc-500">Plant Port:</span>
+                  <span class="text-zinc-300 truncate max-w-[170px]" :title="slot.plant_port" x-text="slot.plant_port || '/dev/hil_slot' + slot.id + '_plant'"></span>
+                </div>
+
+                <div class="flex items-center justify-between" x-show="slot.plant_stlink_sn">
+                  <span class="text-zinc-500">Plant SN:</span>
+                  <span class="text-zinc-400 truncate max-w-[170px]" :title="slot.plant_stlink_sn" x-text="slot.plant_stlink_sn"></span>
+                </div>
+
+              </div>
+
+              <!-- Reservation Info (When RESERVED) -->
+              <div x-show="slot.status === 'RESERVED' && slot.active_reservation" class="space-y-3 flex-1">
+                
+                <!-- Reservation ID with 1-click copy -->
+                <div class="bg-blue-950/40 border border-blue-900/60 rounded-lg p-2.5 space-y-1">
+                  <div class="flex items-center justify-between text-[11px]">
+                    <span class="text-blue-300/80 uppercase font-sans font-semibold">Reservation ID</span>
+                    <button @click="copyText(slot.active_reservation.rsv_id, 'Reservation ID copied')" 
+                            class="text-blue-400 hover:text-blue-200 transition flex items-center space-x-1" 
+                            title="Copy reservation ID">
+                      <span>📋</span>
+                      <span class="text-[10px] underline">Copy</span>
+                    </button>
+                  </div>
+                  <div class="text-xs font-bold text-blue-200 truncate select-all" x-text="slot.active_reservation.rsv_id"></div>
+                </div>
+
+                <!-- Engineer & Purpose -->
+                <div class="space-y-1 text-xs font-sans">
+                  <div class="flex items-center justify-between">
+                    <span class="text-zinc-500 text-[11px]">Reserved by:</span>
+                    <span class="text-zinc-200 font-medium truncate max-w-[180px]" :title="slot.active_reservation.reserved_by" x-text="slot.active_reservation.reserved_by"></span>
+                  </div>
+                  <div class="flex items-center justify-between" x-show="slot.active_reservation.purpose">
+                    <span class="text-zinc-500 text-[11px]">Purpose:</span>
+                    <span class="text-zinc-300 truncate max-w-[180px]" :title="slot.active_reservation.purpose" x-text="slot.active_reservation.purpose"></span>
+                  </div>
+                </div>
+
+                <!-- DUTs List -->
+                <div class="border-t border-zinc-800/80 pt-2 space-y-2">
+                  <div class="flex items-center justify-between text-[11px] font-sans">
+                    <span class="text-zinc-400 font-medium">
+                      DUTs: <span class="font-bold text-zinc-200" x-text="getDutCount(slot.active_reservation)"></span> boards
+                    </span>
+                    <span class="text-[10px] text-zinc-500">Hub Ports: <span class="text-zinc-300" x-text="(slot.active_reservation.assigned_hub_ports || []).join(', ')"></span></span>
+                  </div>
+
+                  <!-- DUT items -->
+                  <div class="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                    <template x-for="(dut, idx) in (slot.active_reservation.duts || [])" :key="idx">
+                      <div class="bg-zinc-950/80 border border-zinc-800 rounded px-2 py-1.5 flex items-center justify-between text-[11px]">
+                        <div class="flex items-center space-x-2 truncate">
+                          <!-- Connection status dot -->
+                          <span class="w-2 h-2 rounded-full flex-shrink-0"
+                                :class="dut.hardware_status === 'CONNECTED' ? 'bg-emerald-400' : 'bg-amber-400'"
+                                :title="dut.hardware_status || 'UNKNOWN'"></span>
+                          
+                          <span class="text-zinc-200 font-medium truncate" x-text="dut.name || ('DUT-' + (idx + 1))"></span>
+                          
+                          <!-- Port tag -->
+                          <span class="text-[10px] px-1 py-0.2 rounded bg-zinc-800 text-zinc-300 font-mono" x-text="dut.assigned_hub_port || ('P' + (4 + idx))"></span>
+                        </div>
+
+                        <!-- Tool or Model badge -->
+                        <span class="text-[10px] text-zinc-400 truncate max-w-[85px]" :title="dut.type" x-text="dut.detected_tool || dut.type || 'AUTO'"></span>
+                      </div>
+                    </template>
+                  </div>
+                </div>
+
+              </div>
+
+              <!-- Available State Placeholder -->
+              <div x-show="slot.status === 'AVAILABLE'" class="flex-1 flex flex-col justify-center items-center py-6 text-center space-y-2 border border-dashed border-zinc-800 rounded-lg">
+                <div class="w-9 h-9 rounded-full bg-emerald-950/60 border border-emerald-900/60 flex items-center justify-center text-emerald-400 text-base">
+                  ✓
+                </div>
+                <div class="text-xs font-sans font-medium text-zinc-300">Bay is Ready</div>
+                <div class="text-[11px] font-sans text-zinc-500 max-w-[200px]">Physical ST-LINK plant connected & ready for HIL pipelines.</div>
+              </div>
+
+            </div>
+
+            <!-- Card Footer: Action Button -->
+            <div class="p-4 border-t border-zinc-800 bg-zinc-900/60">
+              
+              <!-- If AVAILABLE: Reserve Bay Button -->
+              <button x-show="slot.status === 'AVAILABLE'"
+                      @click="openReserveModal(slot)"
+                      class="w-full flex items-center justify-center space-x-2 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-medium py-2 px-4 rounded-lg text-xs transition shadow-sm font-sans">
+                <span>⚡ Reserve Bay</span>
+              </button>
+
+              <!-- If RESERVED: Release Bay Button -->
+              <button x-show="slot.status === 'RESERVED'"
+                      @click="openReleaseModal(slot)"
+                      class="w-full flex items-center justify-center space-x-2 bg-zinc-800 hover:bg-red-950/80 hover:text-red-300 hover:border-red-800/80 border border-zinc-700 text-zinc-200 font-medium py-2 px-4 rounded-lg text-xs transition font-sans">
+                <span>🔓 Release Bay</span>
+              </button>
+
+            </div>
+
+          </div>
+        </template>
+
+      </div>
+    </section>
+
+    <!-- Quick Reference Help Card for Pipelines -->
+    <section class="border border-zinc-800 bg-zinc-900/50 rounded-xl p-4 text-xs font-mono space-y-2">
+      <div class="flex items-center justify-between text-zinc-400">
+        <div class="flex items-center space-x-2">
+          <span class="text-amber-400">💡</span>
+          <span class="font-semibold text-zinc-200 font-sans">Azure DevOps Pipeline Integration Guide</span>
+        </div>
+        <span class="text-[11px] text-zinc-500">Demands based slot targeting</span>
+      </div>
+      <p class="text-zinc-400 font-sans text-xs">
+        To lock an Azure DevOps pipeline run to your specific reserved hardware slot, add the demand condition to your pipeline YAML:
+      </p>
+      <div class="bg-zinc-950 border border-zinc-800 rounded-lg p-3 text-zinc-300 relative group">
+        <pre class="overflow-x-auto text-[11px]">pool:
+  name: hil-poc
+  demands:
+    - reservation_id -equals RSV-YYYYMMDD-XXXX</pre>
+        <button @click="copyText('pool:\n  name: hil-poc\n  demands:\n    - reservation_id -equals RSV-YYYYMMDD-XXXX', 'Snippet copied')" 
+                class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition bg-zinc-800 hover:bg-zinc-700 text-zinc-200 px-2 py-1 rounded text-[10px] font-sans">
+          Copy Template
+        </button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- MODAL A: Reserve Slot -->
+  <div x-show="showReserveModal" 
+       class="fixed inset-0 z-40 overflow-y-auto bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+       x-transition:enter="transition ease-out duration-150"
+       x-transition:enter-start="opacity-0"
+       x-transition:enter-end="opacity-100"
+       x-transition:leave="transition ease-in duration-100"
+       x-transition:leave-start="opacity-100"
+       x-transition:leave-end="opacity-0"
+       @keydown.escape.window="closeReserveModal()">
+    
+    <div class="bg-zinc-900 border border-zinc-800 rounded-xl max-w-xl w-full overflow-hidden shadow-2xl"
+         @click.outside="closeReserveModal()">
+      
+      <!-- Modal Header -->
+      <div class="px-5 py-4 border-b border-zinc-800 flex items-center justify-between bg-zinc-950">
+        <div class="flex items-center space-x-2">
+          <span class="text-emerald-400 font-bold">⚡</span>
+          <h3 class="font-bold text-sm text-zinc-100">Reserve Hardware Bay</h3>
+        </div>
+        <button @click="closeReserveModal()" class="text-zinc-500 hover:text-zinc-200 transition text-lg leading-none">✕</button>
+      </div>
+
+      <!-- Modal Body -->
+      <form @submit.prevent="submitReservation()" class="p-5 space-y-4 text-xs">
+        
+        <!-- Error Alert Banner -->
+        <div x-show="reserveError" 
+             class="bg-red-950/80 border border-red-800 rounded-lg p-3 text-red-200 flex items-start space-x-2 font-mono">
+          <span class="text-red-400">⚠️</span>
+          <span class="flex-1" x-text="reserveError"></span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <!-- Bay Selection -->
+          <div>
+            <label class="block text-zinc-400 font-medium mb-1">Target Bay <span class="text-red-400">*</span></label>
+            <select x-model.number="reserveForm.slot_id" 
+                    class="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-zinc-200 focus:outline-none focus:border-emerald-500 font-mono">
+              <template x-for="slot in slots" :key="slot.id">
+                <option :value="slot.id" :disabled="slot.status !== 'AVAILABLE'" x-text="slot.name + (slot.status !== 'AVAILABLE' ? ' (Booked)' : ' (Available)')"></option>
+              </template>
+            </select>
+          </div>
+
+          <!-- Engineer Email -->
+          <div>
+            <label class="block text-zinc-400 font-medium mb-1">Engineer Email <span class="text-red-400">*</span></label>
+            <input type="email" 
+                   x-model.trim="reserveForm.user_id" 
+                   required
+                   placeholder="somchai@company.com" 
+                   class="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-zinc-200 focus:outline-none focus:border-emerald-500 font-sans"
+                   :class="{'border-red-600': !reserveForm.user_id && touched}">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <!-- Purpose / Project Name -->
+          <div>
+            <label class="block text-zinc-400 font-medium mb-1">Project / Purpose <span class="text-red-400">*</span></label>
+            <input type="text" 
+                   x-model.trim="reserveForm.project_name" 
+                   required
+                   placeholder="Firmware Regression V2" 
+                   class="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-zinc-200 focus:outline-none focus:border-emerald-500 font-sans"
+                   :class="{'border-red-600': !reserveForm.project_name && touched}">
+          </div>
+
+          <!-- Passcode -->
+          <div>
+            <label class="block text-zinc-400 font-medium mb-1">Passcode (4-8 chars) <span class="text-red-400">*</span></label>
+            <input type="text" 
+                   x-model.trim="reserveForm.passcode" 
+                   required
+                   minlength="4"
+                   maxlength="8"
+                   placeholder="e.g. 1234" 
+                   class="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-zinc-200 focus:outline-none focus:border-emerald-500 font-mono"
+                   :class="{'border-red-600': (reserveForm.passcode.length < 4 || reserveForm.passcode.length > 8) && touched}">
+          </div>
+        </div>
+
+        <!-- Passcode Helper Text with Admin Override note -->
+        <p class="text-[11px] text-zinc-500">
+          Used to unlock or release the bay. <span class="text-zinc-400">(Admin master override: <code class="text-amber-400">admin9999</code>)</span>
+        </p>
+
+        <!-- Dynamic DUT Section (1 to 4 boards) -->
+        <div class="border-t border-zinc-800 pt-3 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <span class="font-semibold text-zinc-200 text-xs">Device(s) Under Test (DUT)</span>
+              <span class="text-[11px] text-zinc-500 ml-1.5">(1 to 4 boards)</span>
+            </div>
+            
+            <button type="button" 
+                    @click="addDutRow()"
+                    :disabled="reserveForm.duts.length >= 4"
+                    class="flex items-center space-x-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 px-2 py-1 rounded text-[11px] transition disabled:opacity-40">
+              <span>+ Add Board</span>
+            </button>
+          </div>
+
+          <!-- DUT dynamic rows -->
+          <div class="space-y-2.5 max-h-56 overflow-y-auto pr-1">
+            <template x-for="(dut, index) in reserveForm.duts" :key="index">
+              <div class="bg-zinc-950 border border-zinc-800 rounded-lg p-3 space-y-2">
+                
+                <div class="flex items-center justify-between text-[11px]">
+                  <div class="flex items-center space-x-2">
+                    <span class="font-semibold text-zinc-300">Board #<span x-text="index + 1"></span></span>
+                    
+                    <!-- Port Preview Badge -->
+                    <span class="px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-emerald-400 font-mono text-[10px]">
+                      Port Preview: <span x-text="'P' + (4 + index)"></span> (<span x-text="'/dev/hil_dut_p' + (4 + index)"></span>)
+                    </span>
+                  </div>
+
+                  <!-- Remove Board Button (only if > 1) -->
+                  <button type="button" 
+                          x-show="reserveForm.duts.length > 1"
+                          @click="removeDutRow(index)"
+                          class="text-zinc-500 hover:text-red-400 transition"
+                          title="Remove board">
+                    ✕ Remove
+                  </button>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <!-- DUT Name -->
+                  <div>
+                    <label class="block text-zinc-500 text-[10px] uppercase font-mono mb-0.5">DUT Name</label>
+                    <input type="text" 
+                           x-model.trim="dut.dut_name" 
+                           placeholder="e.g. Main MCU" 
+                           class="w-full bg-zinc-900 border border-zinc-800 rounded px-2.5 py-1.5 text-zinc-200 text-xs focus:outline-none focus:border-emerald-500">
+                  </div>
+
+                  <!-- Board Model (type) MANDATORY -->
+                  <div>
+                    <label class="block text-zinc-500 text-[10px] uppercase font-mono mb-0.5">
+                      Board Model (type) <span class="text-red-400 font-bold">*</span>
+                    </label>
+                    <input type="text" 
+                           x-model.trim="dut.type" 
+                           required
+                           placeholder="nucleo_h563zi" 
+                           class="w-full bg-zinc-900 border rounded px-2.5 py-1.5 text-zinc-200 text-xs focus:outline-none font-mono"
+                           :class="!dut.type && touched ? 'border-red-600 focus:border-red-500' : 'border-zinc-800 focus:border-emerald-500'">
+                  </div>
+                </div>
+
+                <!-- Quick Preset Chips -->
+                <div class="flex items-center space-x-1.5 text-[10px] pt-1 font-mono">
+                  <span class="text-zinc-500">Presets:</span>
+                  <button type="button" 
+                          @click="dut.type = 'nucleo_h563zi'"
+                          class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700 transition">
+                    nucleo_h563zi
+                  </button>
+                  <button type="button" 
+                          @click="dut.type = 'nrf52840_dk'"
+                          class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700 transition">
+                    nrf52840_dk
+                  </button>
+                  <button type="button" 
+                          @click="dut.type = 'custom'"
+                          class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700 transition">
+                    custom
+                  </button>
+                </div>
+
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- Submit Buttons -->
+        <div class="border-t border-zinc-800 pt-3 flex items-center justify-end space-x-3">
+          <button type="button" 
+                  @click="closeReserveModal()" 
+                  class="px-4 py-2 rounded-lg border border-zinc-700 text-zinc-300 hover:bg-zinc-800 transition">
+            Cancel
+          </button>
+          
+          <button type="submit" 
+                  :disabled="!isReserveFormValid() || reserveSubmitting"
+                  class="flex items-center space-x-2 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-medium px-5 py-2 rounded-lg transition disabled:opacity-40 disabled:cursor-not-allowed">
+            <svg x-show="reserveSubmitting" class="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <span x-text="reserveSubmitting ? 'Reserving...' : 'Confirm Reservation'"></span>
+          </button>
+        </div>
+
+      </form>
+
+    </div>
+  </div>
+
+  <!-- MODAL B: Reservation Success -->
+  <div x-show="showSuccessModal" 
+       class="fixed inset-0 z-40 overflow-y-auto bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+       x-transition:enter="transition ease-out duration-150"
+       x-transition:enter-start="opacity-0"
+       x-transition:enter-end="opacity-100"
+       x-transition:leave="transition ease-in duration-100"
+       x-transition:leave-start="opacity-100"
+       x-transition:leave-end="opacity-0"
+       @keydown.escape.window="closeSuccessModal()">
+    
+    <div class="bg-zinc-900 border border-zinc-800 rounded-xl max-w-xl w-full overflow-hidden shadow-2xl"
+         @click.outside="closeSuccessModal()">
+      
+      <!-- Modal Header -->
+      <div class="px-5 py-4 border-b border-zinc-800 flex items-center justify-between bg-zinc-950">
+        <div class="flex items-center space-x-2">
+          <span class="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold text-xs">✓</span>
+          <h3 class="font-bold text-sm text-zinc-100">Reservation Confirmed</h3>
+        </div>
+        <button @click="closeSuccessModal()" class="text-zinc-500 hover:text-zinc-200 transition text-lg leading-none">✕</button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="p-5 space-y-4 text-xs font-mono" x-show="successData">
+        
+        <!-- Large Highlighted Reservation ID -->
+        <div class="bg-blue-950/40 border border-blue-800/80 rounded-xl p-4 text-center space-y-2">
+          <div class="text-[11px] font-sans text-blue-300 uppercase tracking-wider font-semibold">Active Reservation ID</div>
+          <div class="text-xl sm:text-2xl font-bold text-blue-100 select-all tracking-wide" x-text="successData?.rsv_id"></div>
+          
+          <div class="pt-1">
+            <button @click="copyText(successData?.rsv_id, 'Reservation ID copied')" 
+                    class="inline-flex items-center space-x-2 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-sans font-medium px-4 py-2 rounded-lg transition text-xs">
+              <span>📋</span>
+              <span x-text="copiedRsvId ? '✓ Copied to Clipboard!' : 'Copy Reservation ID'"></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Azure DevOps Pipeline Hint -->
+        <div class="space-y-1.5 font-sans">
+          <div class="flex items-center justify-between text-zinc-400 text-xs">
+            <span class="font-semibold text-zinc-200">Azure DevOps Pipeline Demands YAML:</span>
+            <button @click="copyYamlSnippet()" 
+                    class="text-blue-400 hover:text-blue-300 text-[11px] font-mono underline">
+              <span x-text="copiedYaml ? '✓ YAML Copied' : '📋 Copy YAML'"></span>
+            </button>
+          </div>
+          <div class="bg-zinc-950 border border-zinc-800 rounded-lg p-3 text-zinc-300 font-mono text-[11px] overflow-x-auto select-all">
+            <pre x-text="getYamlSnippet()"></pre>
+          </div>
+        </div>
+
+        <!-- Assigned Hardware Table -->
+        <div class="space-y-1.5 font-sans border-t border-zinc-800 pt-3">
+          <div class="text-xs font-semibold text-zinc-200">Assigned Hardware & Symlinks:</div>
+          
+          <div class="border border-zinc-800 rounded-lg overflow-hidden bg-zinc-950 text-xs font-mono">
+            <table class="w-full text-left">
+              <thead class="bg-zinc-900/90 text-zinc-400 border-b border-zinc-800 text-[10px] uppercase">
+                <tr>
+                  <th class="px-3 py-2">DUT Name</th>
+                  <th class="px-3 py-2">Model</th>
+                  <th class="px-3 py-2">Hub Port</th>
+                  <th class="px-3 py-2">Device Path</th>
+                  <th class="px-3 py-2">Tool</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-zinc-850">
+                <template x-for="(dut, index) in (successData?.duts || [])" :key="index">
+                  <tr class="hover:bg-zinc-900/40">
+                    <td class="px-3 py-2 text-zinc-200 font-medium font-sans" x-text="dut.name || ('DUT ' + (index + 1))"></td>
+                    <td class="px-3 py-2 text-zinc-400" x-text="dut.type || dut.dut_type"></td>
+                    <td class="px-3 py-2 text-emerald-400 font-bold" x-text="dut.assigned_hub_port || ('P' + (4 + index))"></td>
+                    <td class="px-3 py-2 text-zinc-400 text-[10px]" x-text="dut.assigned_device_path || ('/dev/hil_dut_p' + (4 + index))"></td>
+                    <td class="px-3 py-2 text-zinc-300" x-text="dut.detected_tool || 'AUTO_DETECT'"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Done / Close Button -->
+        <div class="pt-2 flex justify-end">
+          <button @click="closeSuccessModal()" 
+                  class="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-sans font-medium px-5 py-2 rounded-lg transition text-xs">
+            Done / Back to Dashboard
+          </button>
+        </div>
+
+      </div>
+
+    </div>
+  </div>
+
+  <!-- MODAL C: Release Slot -->
+  <div x-show="showReleaseModal" 
+       class="fixed inset-0 z-40 overflow-y-auto bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+       x-transition:enter="transition ease-out duration-150"
+       x-transition:enter-start="opacity-0"
+       x-transition:enter-end="opacity-100"
+       x-transition:leave="transition ease-in duration-100"
+       x-transition:leave-start="opacity-100"
+       x-transition:leave-end="opacity-0"
+       @keydown.escape.window="closeReleaseModal()">
+    
+    <div class="bg-zinc-900 border border-zinc-800 rounded-xl max-w-md w-full overflow-hidden shadow-2xl"
+         @click.outside="closeReleaseModal()">
+      
+      <!-- Modal Header -->
+      <div class="px-5 py-4 border-b border-zinc-800 flex items-center justify-between bg-zinc-950">
+        <div class="flex items-center space-x-2">
+          <span class="text-rose-400 font-bold">🔓</span>
+          <h3 class="font-bold text-sm text-zinc-100">Release Hardware Bay</h3>
+        </div>
+        <button @click="closeReleaseModal()" class="text-zinc-500 hover:text-zinc-200 transition text-lg leading-none">✕</button>
+      </div>
+
+      <!-- Modal Body -->
+      <form @submit.prevent="submitRelease()" class="p-5 space-y-4 text-xs">
+        
+        <!-- Error Alert Banner -->
+        <div x-show="releaseError" 
+             class="bg-red-950/80 border border-red-800 rounded-lg p-3 text-red-200 flex items-start space-x-2 font-mono">
+          <span class="text-red-400">⚠️</span>
+          <span class="flex-1" x-text="releaseError"></span>
+        </div>
+
+        <!-- Slot & Active Reservation Summary -->
+        <div class="bg-zinc-950 border border-zinc-800 rounded-lg p-3 space-y-1.5 font-mono text-xs">
+          <div class="flex justify-between">
+            <span class="text-zinc-500">Bay:</span>
+            <span class="text-zinc-200 font-bold" x-text="releaseForm.slot_name"></span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-zinc-500">Active ID:</span>
+            <span class="text-blue-300 font-bold" x-text="releaseForm.rsv_id"></span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-zinc-500">Reserved by:</span>
+            <span class="text-zinc-300 truncate max-w-[200px]" x-text="releaseForm.reserved_by"></span>
+          </div>
+          <div class="flex justify-between" x-show="releaseForm.purpose">
+            <span class="text-zinc-500">Purpose:</span>
+            <span class="text-zinc-400 truncate max-w-[200px]" x-text="releaseForm.purpose"></span>
+          </div>
+        </div>
+
+        <!-- Passcode Input -->
+        <div class="space-y-1">
+          <label class="block text-zinc-300 font-medium">Passcode <span class="text-red-400">*</span></label>
+          <input type="password" 
+                 x-model.trim="releaseForm.passcode" 
+                 required
+                 minlength="4"
+                 maxlength="20"
+                 placeholder="Enter 4-digit passcode or admin passcode" 
+                 class="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-zinc-200 focus:outline-none focus:border-rose-500 font-mono">
+        </div>
+
+        <!-- Admin Passcode Prominent Helper Note -->
+        <div class="bg-amber-950/30 border border-amber-900/50 rounded-lg p-2.5 text-[11px] text-amber-300/90 font-sans flex items-start space-x-2">
+          <span class="text-amber-400">🛡️</span>
+          <div>
+            <strong>Forgot Passcode?</strong> Team members can always use the master admin passcode <code class="bg-amber-950/60 px-1 py-0.5 rounded text-amber-200 font-mono font-bold">admin9999</code> to unlock and release this bay.
+          </div>
+        </div>
+
+        <!-- Submit Buttons -->
+        <div class="border-t border-zinc-800 pt-3 flex items-center justify-end space-x-3">
+          <button type="button" 
+                  @click="closeReleaseModal()" 
+                  class="px-4 py-2 rounded-lg border border-zinc-700 text-zinc-300 hover:bg-zinc-800 transition">
+            Cancel
+          </button>
+          
+          <button type="submit" 
+                  :disabled="releaseForm.passcode.length < 4 || releaseSubmitting"
+                  class="flex items-center space-x-2 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white font-medium px-5 py-2 rounded-lg transition disabled:opacity-40 disabled:cursor-not-allowed">
+            <svg x-show="releaseSubmitting" class="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <span x-text="releaseSubmitting ? 'Releasing...' : 'Unlock & Release Slot'"></span>
+          </button>
+        </div>
+
+      </form>
+
+    </div>
+  </div>
+
+  <!-- Application Logic (Alpine.js) -->
+  <script>
+    function hilApp() {
+      return {
+        slots: [],
+        portPool: [],
+        isSyncing: false,
+        fetchError: null,
+        countdown: 5,
+        pollIntervalSeconds: 5,
+        pollTimer: null,
+        countdownTimer: null,
+
+        // Modal visibility
+        showReserveModal: false,
+        showSuccessModal: false,
+        showReleaseModal: false,
+
+        // Reserve Modal State
+        reserveForm: {
+          slot_id: 1,
+          user_id: '',
+          project_name: '',
+          passcode: '',
+          duts: [
+            { dut_name: 'DUT-1', type: 'nucleo_h563zi' }
+          ]
+        },
+        touched: false,
+        reserveSubmitting: false,
+        reserveError: null,
+
+        // Success Modal State
+        successData: null,
+        copiedRsvId: false,
+        copiedYaml: false,
+
+        // Release Modal State
+        releaseForm: {
+          slot_id: null,
+          slot_name: '',
+          rsv_id: '',
+          reserved_by: '',
+          purpose: '',
+          passcode: ''
+        },
+        releaseSubmitting: false,
+        releaseError: null,
+
+        // Agent sync state tracker
+        syncingAgents: {},
+
+        // Global Toast
+        toast: {
+          show: false,
+          message: '',
+          type: 'info',
+          timer: null
+        },
+
+        // Computed helpers
+        get availableBaysCount() {
+          return this.slots.filter(s => s.status === 'AVAILABLE').length;
+        },
+
+        get reservedBaysCount() {
+          return this.slots.filter(s => s.status === 'RESERVED').length;
+        },
+
+        getDutCount(activeReservation) {
+          if (!activeReservation) return 0;
+          if (activeReservation.duts && activeReservation.duts.length > 0) {
+            return activeReservation.duts.length;
+          }
+          return activeReservation.dut_count || 1;
+        },
+
+        isPortOccupied(portName) {
+          for (const s of this.slots) {
+            if (s.status === 'RESERVED' && s.active_reservation) {
+              const ports = s.active_reservation.assigned_hub_ports || [];
+              if (ports.includes(portName)) return true;
+            }
+          }
+          return false;
+        },
+
+        // Initialization
+        init() {
+          this.fetchSlots(true);
+          this.startPolling();
+        },
+
+        startPolling() {
+          if (this.pollTimer) clearInterval(this.pollTimer);
+          if (this.countdownTimer) clearInterval(this.countdownTimer);
+
+          this.countdown = this.pollIntervalSeconds;
+          
+          this.countdownTimer = setInterval(() => {
+            if (this.countdown > 1) {
+              this.countdown--;
+            } else {
+              this.countdown = this.pollIntervalSeconds;
+            }
+          }, 1000);
+
+          this.pollTimer = setInterval(() => {
+            this.fetchSlots(false);
+          }, this.pollIntervalSeconds * 1000);
+        },
+
+        async fetchSlots(isManual = false) {
+          if (isManual) {
+            this.isSyncing = true;
+            this.countdown = this.pollIntervalSeconds;
+          }
+          try {
+            const res = await fetch('/api/v1/slots', {
+              headers: { 'Accept': 'application/json' }
+            });
+            if (!res.ok) {
+              throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+            }
+            const data = await res.json();
+            this.slots = data;
+            this.fetchError = null;
+          } catch (err) {
+            console.error('Failed to fetch slots:', err);
+            this.fetchError = err.message || 'Unable to reach backend service';
+          } finally {
+            if (isManual) {
+              setTimeout(() => { this.isSyncing = false; }, 300);
+            }
+          }
+        },
+
+        // Modal A: Reserve
+        openReserveModal(slot) {
+          this.reserveForm.slot_id = slot ? slot.id : 1;
+          this.reserveForm.user_id = '';
+          this.reserveForm.project_name = '';
+          this.reserveForm.passcode = '';
+          this.reserveForm.duts = [
+            { dut_name: 'DUT-1', type: 'nucleo_h563zi' }
+          ];
+          this.touched = false;
+          this.reserveError = null;
+          this.reserveSubmitting = false;
+          this.showReserveModal = true;
+        },
+
+        closeReserveModal() {
+          this.showReserveModal = false;
+          this.reserveError = null;
+        },
+
+        addDutRow() {
+          if (this.reserveForm.duts.length < 4) {
+            const nextIdx = this.reserveForm.duts.length + 1;
+            this.reserveForm.duts.push({
+              dut_name: `DUT-${nextIdx}`,
+              type: 'nucleo_h563zi'
+            });
+          }
+        },
+
+        removeDutRow(index) {
+          if (this.reserveForm.duts.length > 1) {
+            this.reserveForm.duts.splice(index, 1);
+          }
+        },
+
+        isReserveFormValid() {
+          if (!this.reserveForm.user_id) return false;
+          if (!this.reserveForm.project_name) return false;
+          if (!this.reserveForm.passcode || this.reserveForm.passcode.length < 4 || this.reserveForm.passcode.length > 8) return false;
+          if (!this.reserveForm.duts || this.reserveForm.duts.length === 0) return false;
+          for (const d of this.reserveForm.duts) {
+            if (!d.type || d.type.trim() === '') return false;
+          }
+          return true;
+        },
+
+        async submitReservation() {
+          this.touched = true;
+          this.reserveError = null;
+
+          if (!this.isReserveFormValid()) {
+            this.reserveError = 'Please fill all mandatory fields: Email, Purpose, Passcode (4-8 chars), and DUT Model Type for each board.';
+            return;
+          }
+
+          this.reserveSubmitting = true;
+          try {
+            const payload = {
+              slot_id: Number(this.reserveForm.slot_id),
+              user_id: this.reserveForm.user_id.trim(),
+              project_name: this.reserveForm.project_name.trim(),
+              passcode: this.reserveForm.passcode.trim(),
+              duts: this.reserveForm.duts.map((d, idx) => ({
+                dut_name: d.dut_name ? d.dut_name.trim() : `DUT-${idx + 1}`,
+                type: d.type.trim()
+              }))
+            };
+
+            const res = await fetch('/api/v1/reservations', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json'
+              },
+              body: JSON.stringify(payload)
+            });
+
+            if (!res.ok) {
+              const errBody = await res.json().catch(() => ({}));
+              if (res.status === 409) {
+                throw new Error('Slot is already booked by another pipeline.');
+              } else if (res.status === 422) {
+                const detail = typeof errBody.detail === 'string' ? errBody.detail : JSON.stringify(errBody.detail);
+                throw new Error(`Validation Error: ${detail || 'Invalid input or missing required field'}`);
+              } else {
+                throw new Error(errBody.detail || `Server error (${res.status})`);
+              }
+            }
+
+            const rsvData = await res.json();
+            this.closeReserveModal();
+            this.openSuccessModal(rsvData);
+            this.showToast('Reservation created successfully!', 'success');
+            await this.fetchSlots(true);
+
+          } catch (err) {
+            this.reserveError = err.message || 'Failed to create reservation.';
+          } finally {
+            this.reserveSubmitting = false;
+          }
+        },
+
+        // Modal B: Success
+        openSuccessModal(data) {
+          this.successData = data;
+          this.copiedRsvId = false;
+          this.copiedYaml = false;
+          this.showSuccessModal = true;
+        },
+
+        closeSuccessModal() {
+          this.showSuccessModal = false;
+          this.successData = null;
+        },
+
+        getYamlSnippet() {
+          const rsvId = this.successData?.rsv_id || 'RSV-XXXX';
+          return `pool:\n  name: hil-poc\n  demands:\n    - reservation_id -equals ${rsvId}`;
+        },
+
+        copyYamlSnippet() {
+          const snippet = this.getYamlSnippet();
+          this.copyText(snippet, 'Pipeline YAML copied');
+          this.copiedYaml = true;
+          setTimeout(() => { this.copiedYaml = false; }, 2000);
+        },
+
+        // Modal C: Release
+        openReleaseModal(slot) {
+          this.releaseForm.slot_id = slot.id;
+          this.releaseForm.slot_name = slot.name;
+          this.releaseForm.rsv_id = slot.active_reservation ? slot.active_reservation.rsv_id : '';
+          this.releaseForm.reserved_by = slot.active_reservation ? slot.active_reservation.reserved_by : '';
+          this.releaseForm.purpose = slot.active_reservation ? slot.active_reservation.purpose : '';
+          this.releaseForm.passcode = '';
+          this.releaseError = null;
+          this.releaseSubmitting = false;
+          this.showReleaseModal = true;
+        },
+
+        closeReleaseModal() {
+          this.showReleaseModal = false;
+          this.releaseError = null;
+        },
+
+        async submitRelease() {
+          if (!this.releaseForm.passcode || this.releaseForm.passcode.length < 4) {
+            this.releaseError = 'Passcode must be at least 4 characters (or admin9999).';
+            return;
+          }
+
+          this.releaseSubmitting = true;
+          this.releaseError = null;
+
+          try {
+            const res = await fetch(`/api/v1/slots/${this.releaseForm.slot_id}/release`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json'
+              },
+              body: JSON.stringify({
+                passcode: this.releaseForm.passcode.trim()
+              })
+            });
+
+            if (!res.ok) {
+              const errBody = await res.json().catch(() => ({}));
+              if (res.status === 403) {
+                throw new Error('Incorrect passcode. You can also use the master admin passcode (admin9999).');
+              } else if (res.status === 404) {
+                throw new Error('Slot not found or slot is already available.');
+              } else {
+                throw new Error(errBody.detail || `Failed to release slot (${res.status})`);
+              }
+            }
+
+            this.closeReleaseModal();
+            this.showToast(`${this.releaseForm.slot_name} released to AVAILABLE!`, 'success');
+            await this.fetchSlots(true);
+
+          } catch (err) {
+            this.releaseError = err.message || 'Failed to release slot.';
+          } finally {
+            this.releaseSubmitting = false;
+          }
+        },
+
+        // Admin Agent Sync
+        async syncAgent(slotId, agentId) {
+          this.syncingAgents[slotId] = true;
+          try {
+            const res = await fetch(`/api/v1/slots/${slotId}/sync-agent`, {
+              method: 'POST',
+              headers: { 'Accept': 'application/json' }
+            });
+            if (!res.ok) {
+              const errBody = await res.json().catch(() => ({}));
+              throw new Error(errBody.detail || `Sync failed (${res.status})`);
+            }
+            const data = await res.json();
+            this.showToast(`Agent ${agentId || slotId} synchronized to IDLE.`, 'success');
+            await this.fetchSlots(true);
+          } catch (err) {
+            this.showToast(`Sync Agent failed: ${err.message}`, 'error');
+          } finally {
+            this.syncingAgents[slotId] = false;
+          }
+        },
+
+        // Utility: Copy to Clipboard
+        copyText(text, successMsg = 'Copied') {
+          if (!text) return;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(() => {
+              this.showToast(successMsg, 'success');
+              if (text === this.successData?.rsv_id) {
+                this.copiedRsvId = true;
+                setTimeout(() => { this.copiedRsvId = false; }, 2000);
+              }
+            }).catch(() => {
+              this.fallbackCopy(text, successMsg);
+            });
+          } else {
+            this.fallbackCopy(text, successMsg);
+          }
+        },
+
+        fallbackCopy(text, successMsg) {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand('copy');
+            this.showToast(successMsg, 'success');
+          } catch (e) {
+            this.showToast('Could not copy to clipboard', 'error');
+          }
+          document.body.removeChild(ta);
+        },
+
+        // Utility: Toast
+        showToast(message, type = 'info') {
+          if (this.toast.timer) clearTimeout(this.toast.timer);
+          this.toast.message = message;
+          this.toast.type = type;
+          this.toast.show = true;
+          this.toast.timer = setTimeout(() => {
+            this.toast.show = false;
+          }, 3500);
+        }
+      }
+    }
+  </script>
+</body>
+</html>
